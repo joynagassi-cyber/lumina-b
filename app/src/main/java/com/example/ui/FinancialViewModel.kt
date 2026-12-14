@@ -1480,7 +1480,7 @@ class FinancialViewModel(
         if (clean.isBlank()) return
         CurrencyFormatter.configure(clean)
         updateProfile { it.copy(currencyCode = clean) }
-        _eventFlow.emit("Devise mise à jour : $clean")
+        viewModelScope.launch { _eventFlow.emit("Devise mise à jour : $clean") }
     }
 
     fun toggleDiscreetMode() {
