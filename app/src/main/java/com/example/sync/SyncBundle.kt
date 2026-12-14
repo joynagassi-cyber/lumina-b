@@ -126,12 +126,14 @@ object SyncBundleCodec {
         val budgets = JSONArray()
         bundle.budgets.forEach { budget ->
             budgets.put(JSONObject().apply {
+                put("uid", budget.uid)
                 put("categoryName", budget.categoryName)
                 put("amountCents", budget.amountCents)
                 put("monthYearKey", budget.monthYearKey)
                 put("alertThresholdPercent", budget.alertThresholdPercent)
                 put("isHardLimit", budget.isHardLimit)
                 put("notes", budget.notes)
+                put("updatedAt", budget.updatedAt)
             })
         }
         root.put("budgets", budgets)
@@ -275,7 +277,9 @@ object SyncBundleCodec {
                 monthYearKey = obj.optString("monthYearKey"),
                 alertThresholdPercent = obj.optInt("alertThresholdPercent", 80),
                 isHardLimit = obj.optBoolean("isHardLimit", false),
-                notes = obj.optString("notes", "")
+                notes = obj.optString("notes", ""),
+                uid = obj.optString("uid", "").ifBlank { java.util.UUID.randomUUID().toString() },
+                updatedAt = obj.optLong("updatedAt", 0L)
             )
         }
 

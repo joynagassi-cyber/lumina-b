@@ -1,5 +1,58 @@
 # Lumina — journal des versions
 
+## Maintenance — fiabilisation budgets, graphiques, exports et backend
+
+### Graphiques
+- Le graphique de trésorerie (`FinancialTimelineChart`) ignore désormais les écritures **annulées
+  et leurs contre-écritures** : la courbe et les barres reflètent le même résultat que le bilan.
+  La logique est extraite dans `buildDailyTimelinePoints()` et couverte par des tests.
+
+### Budgets
+- **Seuil d'alerte réglable** (10–100 %, pas de 5) et **plafond strict** optionnel dans le dialogue
+  de budget ; l'état « Vigilance / Alerte » utilise le seuil enregistré (plus de « 80 % » codé en dur).
+- Un plafond strict **refuse** toute nouvelle dépense (ou modification) qui dépasserait le plafond
+  du mois, avec un message indiquant le montant projeté et le disponible ; les entrées et les
+  écritures annulées/virements ne bloquent jamais.
+- Les budgets portent une **identité stable (`uid`)** et un horodatage `updatedAt` : base de données
+  **version 13** (migration sans perte `MIGRATION_12_13`), sauvegardes et échanges de fichiers
+  conservent ces champs. La fusion des budgets utilise l'horodatage quand il est présent.
+
+### Catégories
+- Créer une catégorie portant un nom existant affiche un message clair au lieu d'écraser
+  silencieusement la précédente par `REPLACE` sur l'index unique.
+- Renommer une catégorie vers un nom existant **ne plante plus** (collision de budgets) :
+  les écritures sont réaffectées, les budgets des mois sans conflit sont transférés, puis les
+  budgets résiduels de l'ancien nom sont supprimés — le tout dans une seule transaction.
+
+### Clôture, exports, sécurité
+- Le message de clôture affiche la **date réelle** de fin de mois (« 28 février 2026 ») et non
+  plus un « 31 » générique.
+- Exports CSV/XLSX : montants libellés dans la devise du dossier (plus de mention trompeuse
+  « centimes »), ligne d'en-tête expliquant le signe, totaux préfixés de la devise ; le rappel PDF
+  ne double plus la devise. Les `SimpleDateFormat` statiques (non thread-safe) sont remplacés par
+  des formateurs par appel.
+- **PIN** : nouveaux codes dérivés en **PBKDF2** (HMAC-SHA256 si disponible, sinon HMAC-SHA1,
+  120 000 itérations, sel aléatoire) avec empreinte auto-décrite ; les anciennes empreintes
+  SHA-256 restent vérifiables et sont mises à niveau à la première connexion réussie.
+
+### Devise configurable
+- Paramètres → **Devise** permet de choisir la devise du dossier (FCFA par défaut, EUR, USD, GBP,
+  GHS, NGN, KES, MAD, ZAR) ; tous les montants, aperçus et rapports suivent ce choix sans conversion
+  des valeurs déjà saisies.
+
+### Construction et documentation
+- Suppression des dépendances et plugins inutilisés (Firebase BOM/AI/AppCheck, Retrofit, Moshi,
+  logging-interceptor, plugin Google Services) et du résolveur de toolchain Foojay devenu inutile ;
+  `.env.example` et `metadata.json` alignés sur la réalité (pas de Gemini).
+- README corrigé : l'application n'est plus décrite comme totalement sans permission réseau.
+
+### Backend Supabase
+- Migration `20261214131323_harden_church_backup_grants` appliquée : `anon` n'a plus aucun droit
+  sur les tables, `authenticated` ne garde que les `SELECT` soumis à RLS, les écritures passent
+  uniquement par les RPC `SECURITY DEFINER`, les `REVOKE/GRANT` des fonctions recréées sont
+  réémis, et les index des clés étrangères / invitations en attente sont ajoutés.
+- Workflow **Supabase Free keepalive** actif sur `main` (lundi et jeudi 08:17 UTC + lancement manuel).
+
 ## v1.8.0-rc.3 — identité multicolore et thème Glass
 
 ### Apparence

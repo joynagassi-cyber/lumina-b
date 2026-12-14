@@ -8,19 +8,27 @@
 - Plan : **Free**, conservé par choix de l'utilisateur pour l'usage envisagé (une ou plusieurs églises)
 - Bucket privé : `lumina-backups` (140 MiB maximum par objet)
 - Espace partagé : `church_cloud_workspaces`, membres, invitations à usage unique, manifests de versions et pointeur du backup courant
-- Migrations appliquées : `20261105155150_setup_private_cloud_backup_storage`, `20261105160603_shared_church_backup_workspace`, `20261105160632_grant_minimal_church_backup_access`
+- Migrations appliquées : `20261105155150_setup_private_cloud_backup_storage`, `20261105160603_shared_church_backup_workspace`, `20261105160632_grant_minimal_church_backup_access`, `20261105162802_make_cloud_invite_acceptance_idempotent`, `20261105163222_prevent_duplicate_cloud_spaces_for_church`, `20261105163326_allow_editor_cloud_invitations`, `20261105175212_github_keepalive_rpc`, `20261214131323_harden_church_backup_grants`
 
 Les personnes ont des comptes cloud individuels, puis rejoignent le même espace d'église avec une invitation. Tous les membres lisent le même pointeur de sauvegarde courant. Les objets et versions précédentes sont immuables; il n'y a pas de règle client de suppression. Un éditeur peut publier une nouvelle version seulement si la génération qu'il a lue est toujours courante : une mise à jour concurrente est refusée au lieu d'écraser silencieusement le travail d'un autre appareil. Les rôles d'invitation disponibles sont `editor` et `viewer`.
 
 Les règles RLS limitent les données et les objets aux membres de l'église concernée; `service_role` n'est pas requis dans l'application. Le SQL reproductible est dans `supabase/migrations/`. Les migrations enregistrées couvrent le bucket privé, l'espace commun par église, les droits minimaux, l'acceptation idempotente des invitations, l'unicité de l'identité locale, les invitations éditeur et la RPC `github_keepalive` sans accès aux données.
 
+Depuis la migration `harden_church_backup_grants` :
+
+- le rôle `anon` n'a **plus aucun droit** sur les tables du schéma `public` (seule la RPC `github_keepalive` reste exécutable par `anon`) ;
+- `authenticated` ne conserve que `SELECT` sur `church_cloud_workspaces`, `church_cloud_members`, `cloud_backup_manifests` et `cloud_backup_heads` (filtré par RLS) ; les écritures passent uniquement par les RPC `SECURITY DEFINER` ;
+- `church_cloud_invites` n'est accessible à aucun rôle client (lecture/écriture via RPC uniquement) ;
+- les privilèges par défaut retirent `anon` pour les futures tables/séquences ;
+- des index couvrent les clés étrangères et les invitations en attente.
+
 Le plan Free est celui demandé et peut suffire en volume pour quelques églises, mais le volume réel (notamment les photos de justificatifs) et les limites de disponibilité/rétention du fournisseur restent à surveiller. Cela ne constitue pas une garantie absolue contre une panne ou une perte. Prévoir des exports externes et tester régulièrement la restauration.
 
 ## Maintien d'activité du projet Free
 
-Le workflow `ci/workflows/supabase-keepalive.yml` (à installer dans `.github/workflows/`) appelle deux fois par semaine une fonction SQL qui ne fait que renvoyer l'heure du serveur. Elle n'accède à aucune sauvegarde et ne nécessite pas de clé privée Supabase : seuls l'URL du projet et la clé publishable, déjà publique pour l'application, sont utilisés. Il dispose aussi d'un lancement manuel et vérifie le retour HTTP.
+Le workflow `.github/workflows/supabase-keepalive.yml` (copie de `ci/workflows/supabase-keepalive.yml`) appelle deux fois par semaine (lundi et jeudi 08:17 UTC) une fonction SQL qui ne fait que renvoyer l'heure du serveur. Elle n'accède à aucune sauvegarde et ne nécessite pas de clé privée Supabase : seuls l'URL du projet et la clé publishable, déjà publique pour l'application, sont utilisés. Il dispose aussi d'un lancement manuel et vérifie le retour HTTP.
 
-**Le workflow planifié ne s'exécutera qu'après présence du fichier sur la branche par défaut GitHub (`main`).** L'action réduit le risque d'inactivité, mais GitHub peut retarder/sauter une exécution et le fournisseur peut changer ses règles : ce n'est pas une garantie contre la mise en pause. Un projet déjà en pause devra être réactivé dans Supabase.
+Le fichier est présent sur la branche par défaut `main` (fusionné via la PR #21) : le calendrier GitHub est actif et le premier passage de validation sur la branche a réussi. L'action réduit le risque d'inactivité, mais GitHub peut retarder/sauter une exécution et le fournisseur peut changer ses règles : ce n'est pas une garantie contre la mise en pause. Un projet déjà en pause devra être réactivé dans Supabase.
 
 ## Chiffrement retenu
 

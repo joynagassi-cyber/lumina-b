@@ -79,6 +79,7 @@ import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.AccentPalettes
 import com.example.ui.theme.parseHexColor
 import com.example.util.AmountDisplayMode
+import com.example.util.CURRENCIES
 import com.example.util.CurrencyFormatter
 import androidx.compose.ui.graphics.Color
 
@@ -104,6 +105,7 @@ fun SettingsScreen(
     uiState: FinancialUiState,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAccentColorChange: (String) -> Unit = {},
+    onCurrencyCodeChange: (String) -> Unit = {},
     onAmountDisplayModeChange: (AmountDisplayMode) -> Unit,
     onNavigateToCaisses: () -> Unit = {},
     onNavigateToCategories: () -> Unit,
@@ -187,7 +189,7 @@ fun SettingsScreen(
                         }
                         Surface(shape = LuminaTokens.ShapePill, color = Color.White.copy(alpha = 0.22f)) {
                             Text(
-                                text = uiState.profile.currencyCode.ifBlank { "XOF" },
+                                text = uiState.profile.currencyCode.ifBlank { CurrencyFormatter.currencyCode },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -401,41 +403,41 @@ fun SettingsScreen(
         }
 
         if (selectedPage == SettingsPage.CURRENCY) {
-        // SECTION 2 : DEVISE UNIQUE DÉTERMINISTE
+        // SECTION 2 : DEVISE DU DOSSIER
+        val activeCurrency = uiState.profile.currencyCode.ifBlank { CurrencyFormatter.currencyCode }
         GroupedCard(title = "Devise Comptable") {
-            ListRow(
-                title = "Franc CFA (FCFA / XOF)",
-                subtitle = "Devise unique de l'Afrique de l'Ouest, montants exacts au franc près",
-                icon = Icons.Default.Payments,
-                iconTileColor = MaterialTheme.colorScheme.primaryContainer,
-                iconTint = MaterialTheme.colorScheme.primary,
-                trailingContent = {
-                    Surface(
-                        shape = LuminaTokens.ShapeBadge,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+            Text(
+                text = "La devise choisie s'applique aux montants, aux formulaires et aux rapports. " +
+                    "Les valeurs déjà saisies ne sont pas converties.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            CURRENCIES.forEachIndexed { index, option ->
+                val selected = option.code.equals(activeCurrency, ignoreCase = true)
+                ListRow(
+                    title = "${option.code} — ${option.label}",
+                    subtitle = option.note,
+                    icon = Icons.Default.Payments,
+                    iconTileColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    iconTint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { onCurrencyCodeChange(option.code) },
+                    trailingContent = {
+                        if (selected) {
                             Icon(
                                 imageVector = Icons.Default.Check,
-                                contentDescription = null,
+                                contentDescription = "Devise active",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Actif",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                        } else {
+                            RadioButton(selected = false, onClick = { onCurrencyCodeChange(option.code) })
                         }
-                    }
-                },
-                showDivider = false
-            )
+                    },
+                    showDivider = index < CURRENCIES.lastIndex,
+                    modifier = Modifier.testTag("currency_option_${option.code.lowercase()}")
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(LuminaTokens.SpacingLarge))
@@ -448,10 +450,11 @@ fun SettingsScreen(
             AmountDisplayMode.values().forEachIndexed { index, mode ->
                 val isSelected = uiState.amountDisplayMode == mode
                 val example = CurrencyFormatter.format(150000L, mode)
+                val activeCode = uiState.profile.currencyCode.ifBlank { CurrencyFormatter.currencyCode }
 
                 ListRow(
-                    title = mode.label,
-                    subtitle = "${mode.description} • Aperçu : $example",
+                    title = mode.label.replace("FCFA", activeCode),
+                    subtitle = "${mode.description.replace("FCFA", activeCode)} • Aperçu : $example",
                     icon = when (mode) {
                         AmountDisplayMode.STANDARD -> Icons.Default.Payments
                         AmountDisplayMode.COMPACT -> Icons.Default.Payments

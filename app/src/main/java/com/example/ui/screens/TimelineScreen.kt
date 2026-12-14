@@ -311,7 +311,7 @@ fun TimelineScreen(
                                         }
                                     }
 
-                                    Text("Montant (FCFA)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text("Montant (${com.example.util.CurrencyFormatter.currencyCode})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
                                             value = minAmountInput,

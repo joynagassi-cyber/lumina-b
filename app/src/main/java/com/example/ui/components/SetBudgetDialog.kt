@@ -24,7 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,7 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.data.CategoryEntity
 import com.example.data.TransactionType
-import java.util.Locale
+import com.example.util.CurrencyFormatter
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,11 +54,14 @@ fun SetBudgetDialog(
     categories: List<CategoryEntity>,
     initialCategory: String? = null,
     initialAmountCents: Long? = null,
+    initialAlertThresholdPercent: Int = 80,
+    initialIsHardLimit: Boolean = false,
     existingBudgetId: Long? = null,
     onDismissRequest: () -> Unit,
-    onSaveBudget: (categoryName: String, amountCents: Long) -> Unit,
+    onSaveBudget: (categoryName: String, amountCents: Long, alertThresholdPercent: Int, isHardLimit: Boolean) -> Unit,
     onDeleteBudget: ((id: Long) -> Unit)? = null
 ) {
+    val currencyCode = CurrencyFormatter.currencyCode
     val expenseCategories = categories.filter { it.type == TransactionType.EXPENSE }
     val categoryMenuMaxHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.42f)
         .coerceAtMost(320.dp)
@@ -66,6 +72,8 @@ fun SetBudgetDialog(
     var amountText by remember {
         mutableStateOf(if (initialAmountCents != null && initialAmountCents > 0) initialAmountCents.toString() else "")
     }
+    var thresholdPercent by remember { mutableStateOf(initialAlertThresholdPercent.coerceIn(10, 100)) }
+    var isHardLimit by remember { mutableStateOf(initialIsHardLimit) }
     var isDropdownExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -155,9 +163,9 @@ fun SetBudgetDialog(
                             errorMessage = null
                         }
                     },
-                    label = { Text("Montant plafond (FCFA)") },
+                    label = { Text("Montant plafond ($currencyCode)") },
                     placeholder = { Text("ex: 150000") },
-                    suffix = { Text("FCFA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
+                    suffix = { Text(currencyCode, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -173,6 +181,73 @@ fun SetBudgetDialog(
                         text = errorMessage!!,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Seuil d'alerte personnalisable
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Seuil d'alerte",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$thresholdPercent %",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("budget_threshold_value")
+                    )
+                }
+                Slider(
+                    value = thresholdPercent.toFloat(),
+                    onValueChange = { value ->
+                        thresholdPercent = (value / 5f).roundToInt() * 5
+                    },
+                    valueRange = 10f..100f,
+                    steps = 17,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("budget_threshold_slider")
+                )
+                Text(
+                    text = "Une alerte est déclenchée dès que les dépenses atteignent ce pourcentage du plafond.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Plafond strict",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Refuse toute nouvelle dépense qui dépasserait le plafond du mois.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = isHardLimit,
+                        onCheckedChange = { isHardLimit = it },
+                        modifier = Modifier.testTag("budget_hard_limit_switch")
                     )
                 }
 
@@ -210,10 +285,10 @@ fun SetBudgetDialog(
                             onClick = {
                                 val amount = amountText.toLongOrNull()
                                 if (amount == null || amount <= 0L) {
-                                    errorMessage = "Veuillez saisir un montant plafond valide en FCFA supérieur à 0."
+                                    errorMessage = "Veuillez saisir un montant plafond valide en $currencyCode supérieur à 0."
                                     return@Button
                                 }
-                                onSaveBudget(selectedCategory, amount)
+                                onSaveBudget(selectedCategory, amount, thresholdPercent.coerceIn(1, 100), isHardLimit)
                                 onDismissRequest()
                             },
                             shape = com.example.ui.designsystem.LuminaTokens.ShapePill,

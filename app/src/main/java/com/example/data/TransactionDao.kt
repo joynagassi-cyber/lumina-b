@@ -38,6 +38,15 @@ interface TransactionDao {
     @Query("SELECT SUM(amountCents) FROM transactions WHERE isDeleted = 0 AND category = :category AND type = 'EXPENSE' AND timestamp >= :startTime AND timestamp <= :endTime")
     fun getTotalExpenseForCategoryBetween(category: String, startTime: Long, endTime: Long): Flow<Long?>
 
+    /** Somme des sorties actives (hors annulées et contre-écritures) d'une catégorie sur une période. */
+    @Query(
+        "SELECT COALESCE(SUM(amountCents), 0) FROM transactions " +
+            "WHERE isDeleted = 0 AND type = 'EXPENSE' AND category = :category " +
+            "AND timestamp BETWEEN :startTime AND :endTime " +
+            "AND isCancelled = 0 AND reversalOfUid = '' AND transferGroupId = ''"
+    )
+    suspend fun sumActiveExpenseForCategory(category: String, startTime: Long, endTime: Long): Long
+
     // --- Écritures
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long

@@ -356,28 +356,39 @@ object SyncManager {
                 }
             }
 
-            // 4. Budgets sans horodatage individuel : nouveau créés, identiques ignorés,
-            //    divergents signalés et jamais écrasés silencieusement.
+            // 4. Budgets : l'horodatage départage les edits récents ; les anciens fichiers
+            //    sans updatedAt restent arbitrés sans écrasement silencieux.
             for (remote in bundle.budgets) {
                 val local = repository.getBudgetForCategoryAndPeriod(remote.categoryName, remote.monthYearKey)
                 val key = "budget:${remote.categoryName}|${remote.monthYearKey}"
                 when {
                     local == null -> {
-                        repository.insertBudgetRaw(remote.copy(id = 0))
+                        repository.insertBudgetRaw(
+                            remote.copy(
+                                id = 0,
+                                uid = remote.uid.ifBlank { UUID.randomUUID().toString() }
+                            )
+                        )
                         addedBudgets++
                     }
-                    remote.copy(id = local.id) == local -> ignored++
-                    key in forcedIncomingKeys -> {
-                        repository.insertBudgetRaw(remote.copy(id = local.id))
+                    remote.updatedAt > local.updatedAt || key in forcedIncomingKeys -> {
+                        repository.insertBudgetRaw(
+                            remote.copy(
+                                id = local.id,
+                                uid = local.uid.ifBlank { remote.uid },
+                                updatedAt = maxOf(remote.updatedAt, System.currentTimeMillis())
+                            )
+                        )
                         updatedBudgets++
                     }
+                    remote.copy(id = local.id, updatedAt = local.updatedAt, uid = local.uid) == local -> ignored++
                     else -> {
                         conflicts++
                         conflictDetails += conflictItem(
-                            key, "Budget", key, remote.categoryName,
+                            key, "Budget", local.uid.ifBlank { remote.uid }, remote.categoryName,
                             "${local.monthYearKey} · plafond ${local.amountCents} · seuil ${local.alertThresholdPercent}% · strict=${local.isHardLimit}",
                             "${remote.monthYearKey} · plafond ${remote.amountCents} · seuil ${remote.alertThresholdPercent}% · strict=${remote.isHardLimit}",
-                            0L, 0L
+                            local.updatedAt, remote.updatedAt
                         )
                     }
                 }

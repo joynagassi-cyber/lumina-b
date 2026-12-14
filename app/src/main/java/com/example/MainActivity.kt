@@ -1039,7 +1039,9 @@ fun LuminaApp(
                         onPreviousMonth = { viewModel.changeBudgetMonth(-1) },
                         onNextMonth = { viewModel.changeBudgetMonth(1) },
                         onResetCurrentMonth = { viewModel.resetBudgetMonthToCurrent() },
-                        onSaveBudget = { category, amount -> viewModel.saveBudget(category, amount) },
+                        onSaveBudget = { category, amount, threshold, hardLimit ->
+                            viewModel.saveBudget(category, amount, threshold, hardLimit)
+                        },
                         onDeleteBudget = { id -> viewModel.deleteBudget(id) },
                         onAddCategory = { name, type, color -> viewModel.addCategory(name, type, color) },
                         onUpdateCategory = { id, name, type, color, isDefault ->
@@ -1136,6 +1138,7 @@ fun LuminaApp(
                         onEditChurchProfile = { showChurchProfile = true },
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onAccentColorChange = { viewModel.setAccentColor(it) },
+                        onCurrencyCodeChange = { viewModel.setCurrencyCode(it) },
                         onAmountDisplayModeChange = { viewModel.setAmountDisplayMode(it) },
                         onNavigateToCaisses = { currentScreen = AppScreen.CAISSES },
                         onNavigateToCategories = { showCategoryManager = true },

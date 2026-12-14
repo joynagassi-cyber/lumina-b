@@ -73,7 +73,11 @@ data class CategoryBudgetProgress(
     val percentage: Float,
     val remainingCents: Long,
     val isExceeded: Boolean,
-    val isNearLimit: Boolean
+    val isNearLimit: Boolean,
+    /** Seuil d'alerte configuré sur le budget (80 % par défaut). */
+    val alertThresholdPercent: Int = 80,
+    /** Plafond strict : toute dépense qui le dépasserait est refusée. */
+    val isHardLimit: Boolean = false
 )
 
 data class GlobalBudgetSummary(
@@ -81,7 +85,10 @@ data class GlobalBudgetSummary(
     val totalSpentCents: Long = 0,
     val totalRemainingCents: Long = 0,
     val percentage: Float = 0f,
-    val isExceeded: Boolean = false
+    val isExceeded: Boolean = false,
+    /** Seuil d'alerte le plus bas parmi les budgets du mois (80 % par défaut). */
+    val alertThresholdPercent: Int = 80,
+    val isNearLimit: Boolean = false
 )
 
 data class CashRegisterSummary(
@@ -241,6 +248,73 @@ data class NotificationEvent(val title: String, val body: String)
 internal fun isTransactionLocked(timestamp: Long, closedUntilMillis: Long): Boolean =
     closedUntilMillis > 0L && timestamp <= closedUntilMillis
 
+/** Libellé lisible de la date de clôture : la date réelle, jamais un « 31 » générique. */
+internal fun closingDateLabel(closedUntilMillis: Long): String =
+    SimpleDateFormat("d MMMM yyyy", Locale.FRANCE).format(Date(closedUntilMillis))
+
+/** Seuil d'alerte atteint (borné à [1, 100]) sans dépassement du plafond. */
+internal fun budgetAlertReached(spentCents: Long, ceilingCents: Long, thresholdPercent: Int): Boolean {
+    if (ceilingCents <= 0L || spentCents > ceilingCents) return false
+    val threshold = thresholdPercent.coerceIn(1, 100).toDouble()
+    return (spentCents.toDouble() / ceilingCents.toDouble()) * 100.0 >= threshold
+}
+
+/**
+ * Contrôle le plafond strict d'un budget mensuel pour une sortie.
+ *
+ * Renvoie le message d'erreur à afficher, ou null si l'écriture est permise.
+ * Seules les sorties actives du mois concerné sont prises en compte, hors
+ * annulations et contre-écritures.
+ */
+internal suspend fun hardLimitViolationMessage(
+    repository: TransactionRepository,
+    category: String,
+    type: TransactionType,
+    timestamp: Long,
+    amountCents: Long,
+    replacing: TransactionEntity?,
+    monthFormat: SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.FRANCE)
+): String? {
+    if (type != TransactionType.EXPENSE) return null
+    val monthKey = monthFormat.format(Date(timestamp))
+    val budget = repository.getBudgetForCategoryAndPeriod(category, monthKey) ?: return null
+    if (!budget.isHardLimit || budget.amountCents <= 0L) return null
+    val calendar = Calendar.getInstance().apply { timeInMillis = timestamp }
+    val (start, end) = monthBounds(calendar)
+    val alreadySpent = repository.sumActiveExpenseForCategory(category, start, end)
+    val replacedAmount = replacing
+        ?.takeIf {
+            it.type == TransactionType.EXPENSE &&
+                !it.isDeleted &&
+                !it.isNeutralised &&
+                it.category == category &&
+                it.timestamp in start..end
+        }
+        ?.amountCents
+        ?: 0L
+    val projected = alreadySpent - replacedAmount + amountCents
+    if (projected <= budget.amountCents) return null
+    val remaining = (budget.amountCents - (alreadySpent - replacedAmount)).coerceAtLeast(0L)
+    return "Plafond strict dépassé pour \"$category\" : " +
+        "${CurrencyFormatter.format(projected)} prévus pour un plafond de " +
+        "${CurrencyFormatter.format(budget.amountCents)} " +
+        "(disponible : ${CurrencyFormatter.format(remaining)})."
+}
+
+/** Bornes (incluses) d'un mois calendaire local. */
+internal fun monthBounds(calendar: Calendar): Pair<Long, Long> {
+    val cal = calendar.clone() as Calendar
+    cal.set(Calendar.DAY_OF_MONTH, 1)
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    val start = cal.timeInMillis
+    cal.add(Calendar.MONTH, 1)
+    cal.add(Calendar.MILLISECOND, -1)
+    return Pair(start, cal.timeInMillis)
+}
+
 private fun UserEntity.auditLabel(): String = "$displayName — ${roleValue.label}"
 
 class FinancialViewModel(
@@ -351,6 +425,9 @@ class FinancialViewModel(
         val allProjects = if (demoMode) DemoDataset.projects else args[19] as List<ProjectEntity>
         @Suppress("UNCHECKED_CAST")
         val customPeriodRange = args[20] as Pair<Long, Long>?
+
+        // Le formateur global suit la devise du dossier courant.
+        CurrencyFormatter.configure(profile.currencyCode)
 
         val themeMode = themeOverride ?: runCatching { ThemeMode.valueOf(profile.themeMode) }
             .getOrDefault(ThemeMode.SYSTEM)
@@ -505,6 +582,7 @@ class FinancialViewModel(
                 } else {
                     1.0f
                 }
+                val threshold = (budget?.alertThresholdPercent ?: 80).coerceIn(1, 100)
                 CategoryBudgetProgress(
                     categoryName = catName,
                     categoryColorHex = categoryColorMap[catName] ?: ChurchProfileEntity.DEFAULT_ACCENT,
@@ -514,8 +592,9 @@ class FinancialViewModel(
                     percentage = percentage,
                     remainingCents = ceiling - spent,
                     isExceeded = ceiling > 0L && spent > ceiling,
-                    isNearLimit = ceiling > 0L && spent <= ceiling &&
-                        (spent.toDouble() / ceiling.toDouble()) >= 0.8
+                    isNearLimit = budgetAlertReached(spent, ceiling, threshold),
+                    alertThresholdPercent = threshold,
+                    isHardLimit = budget?.isHardLimit ?: false
                 )
             } else {
                 null
@@ -529,16 +608,20 @@ class FinancialViewModel(
         val totalCeiling = periodBudgets.sumOf { it.amountCents }
         val totalSpentInBudgetedCategories =
             periodBudgets.sumOf { b -> spentPerCategory[b.categoryName] ?: 0L }
+        val globalThreshold = periodBudgets.minOfOrNull { it.alertThresholdPercent.coerceIn(1, 100) } ?: 80
+        val globalPercentage = if (totalCeiling > 0L) {
+            (totalSpentInBudgetedCategories.toDouble() / totalCeiling.toDouble()).toFloat()
+        } else {
+            0f
+        }
         val globalSummary = GlobalBudgetSummary(
             totalBudgetCeilingCents = totalCeiling,
             totalSpentCents = totalSpentInBudgetedCategories,
             totalRemainingCents = totalCeiling - totalSpentInBudgetedCategories,
-            percentage = if (totalCeiling > 0L) {
-                (totalSpentInBudgetedCategories.toDouble() / totalCeiling.toDouble()).toFloat()
-            } else {
-                0f
-            },
-            isExceeded = totalCeiling > 0L && totalSpentInBudgetedCategories > totalCeiling
+            percentage = globalPercentage,
+            isExceeded = totalCeiling > 0L && totalSpentInBudgetedCategories > totalCeiling,
+            alertThresholdPercent = globalThreshold,
+            isNearLimit = budgetAlertReached(totalSpentInBudgetedCategories, totalCeiling, globalThreshold)
         )
 
         // ==========================================
@@ -787,8 +870,19 @@ class FinancialViewModel(
                 _eventFlow.emit("Code incorrect")
                 return@launch
             }
+            var activeUser = user
+            if (user.hasPin && PinHasher.needsUpgrade(user.pinHash)) {
+                // Les anciennes empreintes SHA-256 sont remplacées silencieusement
+                // par PBKDF2 dès la première connexion réussie.
+                val upgraded = user.copy(
+                    pinHash = PinHasher.hash(pin, user.pinSalt),
+                    updatedAt = System.currentTimeMillis()
+                )
+                repository.saveUser(upgraded)
+                activeUser = upgraded
+            }
             repository.touchUserLogin(user.id)
-            _currentUser.value = user.copy(lastLoginAt = System.currentTimeMillis())
+            _currentUser.value = activeUser.copy(lastLoginAt = System.currentTimeMillis())
             _eventFlow.emit("Bienvenue ${user.displayName}")
         }
     }
@@ -1380,6 +1474,15 @@ class FinancialViewModel(
         updateProfile { it.copy(amountDisplayMode = mode.name) }
     }
 
+    /** Change la devise affichée dans toute l'application et les rapports. */
+    fun setCurrencyCode(code: String) {
+        val clean = code.trim().uppercase(Locale.ROOT).take(12)
+        if (clean.isBlank()) return
+        CurrencyFormatter.configure(clean)
+        updateProfile { it.copy(currencyCode = clean) }
+        _eventFlow.emit("Devise mise à jour : $clean")
+    }
+
     fun toggleDiscreetMode() {
         val next = if (uiState.value.amountDisplayMode == AmountDisplayMode.DISCRET) {
             AmountDisplayMode.STANDARD
@@ -1450,12 +1553,32 @@ class FinancialViewModel(
         _currentBudgetCalendar.value = Calendar.getInstance()
     }
 
-    fun saveBudget(categoryName: String, amountCents: Long) {
+    fun saveBudget(
+        categoryName: String,
+        amountCents: Long,
+        alertThresholdPercent: Int = 80,
+        isHardLimit: Boolean = false
+    ) {
         viewModelScope.launch {
             if (!ensurePermission()) return@launch
+            if (categoryName.isBlank() || amountCents <= 0L) {
+                _eventFlow.emit("Choisissez une catégorie et un plafond supérieur à zéro")
+                return@launch
+            }
+            val threshold = alertThresholdPercent.coerceIn(1, 100)
             val monthKey = monthFormat.format(_currentBudgetCalendar.value.time)
-            repository.saveBudget(categoryName, amountCents, monthKey)
-            _eventFlow.emit("Plafond de ${CurrencyFormatter.format(amountCents)} défini pour \"$categoryName\"")
+            repository.saveBudget(
+                categoryName = categoryName,
+                amountCents = amountCents,
+                monthYearKey = monthKey,
+                alertThresholdPercent = threshold,
+                isHardLimit = isHardLimit
+            )
+            val strictLabel = if (isHardLimit) " (plafond strict)" else ""
+            _eventFlow.emit(
+                "Plafond de ${CurrencyFormatter.format(amountCents)} défini pour \"$categoryName\" — " +
+                    "alerte à $threshold %$strictLabel"
+            )
         }
     }
 
@@ -1788,9 +1911,9 @@ class FinancialViewModel(
             cal.add(java.util.Calendar.MILLISECOND, -1)
             val until = cal.timeInMillis
             repository.saveProfile(uiState.value.profile.copy(booksClosedUntilMillis = until))
-            val label = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.FRANCE)
-                .format(java.util.Date(until))
-            _eventFlow.emit("Comptes clôturés jusqu'au 31 $label : les écritures antérieures sont figées")
+            _eventFlow.emit(
+                "Comptes clôturés jusqu'au ${closingDateLabel(until)} : les écritures antérieures sont figées"
+            )
         }
     }
 
@@ -1876,12 +1999,36 @@ class FinancialViewModel(
         viewModelScope.launch {
             if (!ensurePermission()) return@launch
             val trimmedName = name.trim()
-            if (trimmedName.isBlank()) return@launch
+            if (trimmedName.isBlank()) {
+                _eventFlow.emit("Le nom de la catégorie ne peut pas être vide")
+                return@launch
+            }
+            val existing = repository.getCategoryByName(trimmedName)
+            if (existing != null && !existing.isDeleted) {
+                _eventFlow.emit("La catégorie \"$trimmedName\" existe déjà")
+                return@launch
+            }
+            val safeColor = colorHex.ifBlank { ChurchProfileEntity.DEFAULT_ACCENT }
+            if (existing != null) {
+                // Une catégorie supprimée garde son nom dans l'index unique :
+                // on la rétablit au lieu de créer un doublon ou d'écraser sa ligne.
+                repository.updateCategory(
+                    existing.copy(
+                        type = type,
+                        colorHex = safeColor,
+                        isDefault = false,
+                        isDeleted = false,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                _eventFlow.emit("Catégorie \"$trimmedName\" rétablie")
+                return@launch
+            }
             repository.insertCategory(
                 CategoryEntity(
                     name = trimmedName,
                     type = type,
-                    colorHex = colorHex.ifBlank { ChurchProfileEntity.DEFAULT_ACCENT },
+                    colorHex = safeColor,
                     isDefault = false
                 )
             )
@@ -1893,8 +2040,18 @@ class FinancialViewModel(
         viewModelScope.launch {
             if (!ensurePermission()) return@launch
             val trimmedName = name.trim()
-            if (trimmedName.isBlank()) return@launch
+            if (trimmedName.isBlank()) {
+                _eventFlow.emit("Le nom de la catégorie ne peut pas être vide")
+                return@launch
+            }
             val previous = repository.getCategoryById(id)
+            if (previous != null && previous.name != trimmedName) {
+                val duplicate = repository.getCategoryByName(trimmedName)
+                if (duplicate != null && duplicate.id != id) {
+                    _eventFlow.emit("Une catégorie nommée \"$trimmedName\" existe déjà")
+                    return@launch
+                }
+            }
             val updatedCategory = (previous ?: CategoryEntity(
                 id = id,
                 name = trimmedName,
@@ -1908,11 +2065,11 @@ class FinancialViewModel(
                 isDefault = isDefault,
                 updatedAt = System.currentTimeMillis()
             )
-            repository.updateCategory(updatedCategory)
-            // Renommage : on propage aux écritures et budgets existants.
-            if (previous != null && previous.name != trimmedName) {
-                repository.renameCategoryEverywhere(previous.name, trimmedName)
-            }
+            // Le renommage est propagé dans la même transaction que la mise à jour.
+            repository.updateCategoryWithRename(
+                updatedCategory,
+                previous?.name ?: trimmedName
+            )
             _eventFlow.emit("Catégorie \"$trimmedName\" modifiée")
         }
     }
@@ -1955,12 +2112,17 @@ class FinancialViewModel(
                 _eventFlow.emit("Intitulé et montant sont obligatoires")
                 return@launch
             }
+            val cleanCategory = category.trim().ifBlank { existing.category }
+            checkHardLimitViolation(cleanCategory, type, timestamp, amountCents, replacing = existing)?.let { message ->
+                _eventFlow.emit(message)
+                return@launch
+            }
             repository.update(
                 existing.copy(
                     title = title.trim(),
                     type = type,
                     amountCents = amountCents,
-                    category = category.trim().ifBlank { existing.category },
+                    category = cleanCategory,
                     timestamp = timestamp,
                     note = note.trim(),
                     cashRegisterId = cashRegisterId,
@@ -2020,13 +2182,18 @@ class FinancialViewModel(
                 return@launch
             }
             if (!ensurePeriodOpen(timestamp)) return@launch
+            val cleanCategory = category.trim().ifBlank {
+                if (type == TransactionType.INCOME) "Autres entrées" else "Autres sorties"
+            }
+            checkHardLimitViolation(cleanCategory, type, timestamp, amountCents, replacing = null)?.let { message ->
+                _eventFlow.emit(message)
+                return@launch
+            }
             val entity = TransactionEntity(
                 title = title.trim(),
                 type = type,
                 amountCents = amountCents,
-                category = category.trim().ifBlank {
-                    if (type == TransactionType.INCOME) "Autres entrées" else "Autres sorties"
-                },
+                category = cleanCategory,
                 timestamp = timestamp,
                 note = note.trim(),
                 cashRegisterId = cashRegisterId,
@@ -2075,6 +2242,22 @@ class FinancialViewModel(
             }
         }
     }
+
+    private suspend fun checkHardLimitViolation(
+        category: String,
+        type: TransactionType,
+        timestamp: Long,
+        amountCents: Long,
+        replacing: TransactionEntity?
+    ): String? = hardLimitViolationMessage(
+        repository = repository,
+        category = category,
+        type = type,
+        timestamp = timestamp,
+        amountCents = amountCents,
+        replacing = replacing,
+        monthFormat = monthFormat
+    )
 
     // ==========================================
     // Exports
@@ -2279,18 +2462,7 @@ class FinancialViewModel(
         return result
     }
 
-    private fun calculateMonthBounds(calendar: Calendar): Pair<Long, Long> {
-        val cal = calendar.clone() as Calendar
-        cal.set(Calendar.DAY_OF_MONTH, 1)
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        val start = cal.timeInMillis
-        cal.add(Calendar.MONTH, 1)
-        cal.add(Calendar.MILLISECOND, -1)
-        return Pair(start, cal.timeInMillis)
-    }
+    private fun calculateMonthBounds(calendar: Calendar): Pair<Long, Long> = monthBounds(calendar)
 
     private fun calculateTimeBounds(period: PeriodFilter, customRange: Pair<Long, Long>?): Pair<Long, Long> {
         val cal = Calendar.getInstance()

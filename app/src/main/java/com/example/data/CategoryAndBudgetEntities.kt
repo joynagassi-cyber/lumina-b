@@ -37,5 +37,8 @@ data class BudgetEntity(
     val monthYearKey: String, // ex: "2026-11" ou "GLOBAL"
     val alertThresholdPercent: Int = 80, // Seuil d'alerte en pourcentage (ex: 80% avant dépassement)
     val isHardLimit: Boolean = false, // Contrainte stricte / blocage d'excès
-    val notes: String = ""
+    val notes: String = "",
+    /** Identité stable entre appareils (fusion lors des échanges de fichiers). */
+    val uid: String = java.util.UUID.randomUUID().toString(),
+    val updatedAt: Long = System.currentTimeMillis()
 )

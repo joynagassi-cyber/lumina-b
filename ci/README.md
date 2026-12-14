@@ -27,9 +27,9 @@ Ouvrir chaque lien, coller le contenu du fichier correspondant de `ci/workflows/
 - <https://github.com/joynagassi-cyber/lumina-b/new/main?filename=.github/workflows/bootstrap-keystore.yml>
 
 Puis onglet **Actions** → « Android CI » → **Run workflow** pour lancer le premier build,
-ou pousser n'importe quel commit. Le keepalive planifié doit être installé sur la branche par défaut
-(`main`) pour que GitHub exécute son calendrier; après installation, lancez « Supabase Free keepalive »
-manuellement une fois pour vérifier l'accès au RPC.
+ou pousser n'importe quel commit. Le keepalive Supabase est désormais installé sur la branche par défaut
+(`main`) : le calendrier GitHub (lundi et jeudi 08:17 UTC) s'exécute automatiquement, et
+« Supabase Free keepalive » peut aussi être lancé manuellement (workflow_dispatch) pour vérifier l'accès au RPC.
 
 ## Option 3 — reconnecter GitHub
 

@@ -176,6 +176,8 @@ class RoomDatabaseTest {
         assertEquals(150000L, periodBudgets[0].amountCents)
         assertEquals(85, periodBudgets[0].alertThresholdPercent)
         assertTrue(periodBudgets[0].isHardLimit)
+        assertTrue(periodBudgets[0].uid.isNotBlank())
+        assertTrue(periodBudgets[0].updatedAt > 0L)
 
         val retrieved = budgetDao.getBudgetForCategoryAndPeriod("Alimentation", "2026-11")
         assertNotNull(retrieved)

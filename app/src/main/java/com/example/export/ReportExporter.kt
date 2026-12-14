@@ -41,10 +41,15 @@ object ReportExporter {
     private const val MARGIN = 36f
     private const val ACCENT_DEFAULT = 0xFF3730A3.toInt()
 
-    private val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE)
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.FRANCE)
-    private val fullDateTimeFormat = SimpleDateFormat("dd/MM/yyyy à HH:mm", Locale.FRANCE)
-    private val monthLabelFormat = SimpleDateFormat("MMMM yyyy", Locale.FRANCE)
+    /** Devise affichée dans les exports : profil de l'église, sinon valeur par défaut. */
+    private fun exportCurrencyCode(profile: ChurchProfileEntity): String =
+        profile.currencyCode.trim().takeIf { it.isNotBlank() } ?: CurrencyFormatter.currencyCode
+
+    // SimpleDateFormat n'est pas thread-safe : un formateur par appel plutôt
+    // qu'une instance statique partagée (exports concurrents, coroutines).
+    private fun dateFormat() = SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE)
+    private fun timeFormat() = SimpleDateFormat("HH:mm", Locale.FRANCE)
+    private fun fullDateTimeFormat() = SimpleDateFormat("dd/MM/yyyy à HH:mm", Locale.FRANCE)
 
     // ---------------------------------------------------------------------
     // Bilan PDF
@@ -108,11 +113,11 @@ object ReportExporter {
             periodStartMillis > 0L -> periodStartMillis
             else -> transactions.minOfOrNull { it.timestamp } ?: reportEnd
         }
-        val periodRangeLabel = "${dateFormat.format(Date(reportStart))} → ${dateFormat.format(Date(reportEnd))}"
+        val periodRangeLabel = "${dateFormat().format(Date(reportStart))} → ${dateFormat().format(Date(reportEnd))}"
         val docRef = documentNumber.ifBlank {
             "RG-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.FRANCE).format(Date())
         }
-        val currencyCode = profile.currencyCode.ifBlank { "FCFA" }
+        val currencyCode = exportCurrencyCode(profile)
         val issuedBy = generatedBy.ifBlank { "Non identifié" }
 
         val document = PdfDocument()
@@ -125,7 +130,7 @@ object ReportExporter {
             val footerPaint = textPaint(7.5f, AndroidColor.rgb(148, 163, 184))
             footerPaint.textAlign = Paint.Align.CENTER
             canvas.drawLine(MARGIN, PAGE_HEIGHT - 34f, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 34f, rulePaint)
-            val base = "$text Page $pageNumber  •  ${profile.displayName}  •  Édité le ${dateFormat.format(Date())}"
+            val base = "$text Page $pageNumber  •  ${profile.displayName}  •  Édité le ${dateFormat().format(Date())}"
             canvas.drawText(base, PAGE_WIDTH / 2f, PAGE_HEIGHT - 20f, footerPaint)
         }
 
@@ -224,7 +229,7 @@ object ReportExporter {
         val signatories = buildList {
             if (profile.pastorName.isNotBlank()) add("Responsable : ${profile.pastorName}")
             if (profile.treasurerName.isNotBlank()) add("Trésorier : ${profile.treasurerName}")
-            add("Édité le ${fullDateTimeFormat.format(Date())}")
+            add("Édité le ${fullDateTimeFormat().format(Date())}")
             add("Saisie : $issuedBy")
         }.joinToString("   •   ")
         canvas.drawText(signatories.take(150), MARGIN, currentY, smallPaint)
@@ -435,7 +440,7 @@ object ReportExporter {
 
             canvas.drawText(
                 "Contrôle : total ouverture + total entrées − total sorties = total clôture " +
-                    "(${CurrencyFormatter.format(bilan.closingTresorerieCents)} $currencyCode).",
+                    "(${CurrencyFormatter.format(bilan.closingTresorerieCents)}).",
                 MARGIN,
                 currentY,
                 smallPaint
@@ -766,7 +771,7 @@ object ReportExporter {
                     canvas.drawRect(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + 22f, cardBgPaint)
                 }
                 val title = if (tx.note.isNotBlank()) "${tx.title} — ${tx.note}" else tx.title
-                canvas.drawText(dateFormat.format(Date(tx.timestamp)), colDate + 4f, currentY + 10f, regularPaint)
+                canvas.drawText(dateFormat().format(Date(tx.timestamp)), colDate + 4f, currentY + 10f, regularPaint)
                 canvas.drawText(tx.cashRegisterName.take(15), colCaisse, currentY + 10f, regularPaint)
                 canvas.drawText(tx.category.take(18), colCat, currentY + 10f, regularPaint)
                 canvas.drawText(title.take(32), colTitle, currentY + 10f, regularPaint)
@@ -825,7 +830,7 @@ object ReportExporter {
         )
         currentY += 14f
         canvas.drawText(
-            "Montants exprimés en $currencyCode, arrêtés au ${dateFormat.format(Date(reportEnd))} " +
+            "Montants exprimés en $currencyCode, arrêtés au ${dateFormat().format(Date(reportEnd))} " +
                 "(base : comptabilité de trésorerie).",
             MARGIN,
             currentY,
@@ -912,7 +917,7 @@ object ReportExporter {
             canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 8f, bandPaint)
             canvas.drawText(profile.displayName.take(50), margin, 30f, subtitlePaint)
             canvas.drawText(title.take(60), margin, 57f, titlePaint)
-            canvas.drawText("$periodLabel · Édité le ${dateFormat.format(Date())} · ${rows.size} ligne(s)", margin, 74f, subtitlePaint)
+            canvas.drawText("$periodLabel · Édité le ${dateFormat().format(Date())} · ${rows.size} ligne(s)", margin, 74f, subtitlePaint)
             canvas.drawText("Établi par : ${generatedBy.ifBlank { "Non identifié" }}", margin, 88f, subtitlePaint)
             y = 108f
             val colWidth = contentWidth / columns.size
@@ -980,6 +985,7 @@ object ReportExporter {
     ): File {
         val cacheDir = reportDirectory(context, workspaceId)
         val csvFile = File(cacheDir, "Releve_${System.currentTimeMillis()}.csv")
+        val exportCurrency = exportCurrencyCode(profile)
         fun csvField(value: String): String {
             val singleLine = value.replace("\r", " ").replace("\n", " ")
             val first = singleLine.trimStart().firstOrNull()
@@ -992,15 +998,16 @@ object ReportExporter {
             OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
                 writer.append("# ${profile.displayName} — relevé des opérations\n")
                 writer.append("# Période: ").append(periodLabel).append("\n")
-                writer.append("# Édité le: ").append(fullDateTimeFormat.format(Date())).append("\n")
+                writer.append("# Édité le: ").append(fullDateTimeFormat().format(Date())).append("\n")
                 writer.append("# Établi par: ").append(generatedBy.ifBlank { "Non identifié" }).append("\n")
-                writer.append("# Devise: ").append(profile.currencyCode.ifBlank { "FCFA" }).append("\n\n")
+                writer.append("# Devise: ").append(exportCurrency).append("\n")
+                writer.append("# Montants: signe = entrée, négatif = sortie, exprimés en ").append(exportCurrency).append("\n\n")
 
-                writer.append("Date;Heure;Caisse;Nature;Catégorie;Intitulé;Montant;Virement interne;Justificatif;Note;Modifié par\n")
+                writer.append("Date;Heure;Caisse;Nature;Catégorie;Intitulé;Montant ($exportCurrency);Virement interne;Justificatif;Note;Modifié par\n")
 
                 for (tx in transactions) {
-                    val dateStr = dateFormat.format(Date(tx.timestamp))
-                    val timeStr = timeFormat.format(Date(tx.timestamp))
+                    val dateStr = dateFormat().format(Date(tx.timestamp))
+                    val timeStr = timeFormat().format(Date(tx.timestamp))
                     val nature = when {
                         tx.isTransfer -> "VIREMENT"
                         tx.type == TransactionType.INCOME -> "ENTREE"
@@ -1028,9 +1035,9 @@ object ReportExporter {
                 }
 
                 writer.append("\n# SYNTHESE DE LA PERIODE\n")
-                writer.append("TOTAL PRODUITS;").append(totalIncomeCents.toString()).append('\n')
-                writer.append("TOTAL CHARGES;").append(totalExpenseCents.toString()).append('\n')
-                writer.append("RESULTAT;").append(netBalanceCents.toString()).append('\n')
+                writer.append("TOTAL PRODUITS (").append(exportCurrency).append(");").append(totalIncomeCents.toString()).append('\n')
+                writer.append("TOTAL CHARGES (").append(exportCurrency).append(");").append(totalExpenseCents.toString()).append('\n')
+                writer.append("RESULTAT (").append(exportCurrency).append(");").append(netBalanceCents.toString()).append('\n')
             }
         }
 
@@ -1051,6 +1058,7 @@ object ReportExporter {
     ): File {
         val cacheDir = reportDirectory(context, workspaceId)
         val file = File(cacheDir, "Releve_${System.currentTimeMillis()}.xlsx")
+        val exportCurrency = exportCurrencyCode(profile)
         fun xml(value: String): String = value
             .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace("\"", "&quot;").replace("'", "&apos;")
@@ -1070,8 +1078,8 @@ object ReportExporter {
         val rows = mutableListOf<List<String>>()
         rows += listOf(profile.displayName, "Période", periodLabel).mapIndexed { i, value -> textCell("${columnName(i)}1", value) }
         rows += listOf("Établi par", generatedBy.ifBlank { "Non identifié" }).mapIndexed { i, value -> textCell("${columnName(i)}2", value) }
-        rows += listOf("Devise", profile.currencyCode.ifBlank { "FCFA" }).mapIndexed { i, value -> textCell("${columnName(i)}3", value) }
-        val headers = listOf("Date", "Heure", "Caisse", "Nature", "Catégorie", "Intitulé", "Montant (centimes)", "Virement interne", "Justificatif", "Note", "Modifié par")
+        rows += listOf("Devise", exportCurrency).mapIndexed { i, value -> textCell("${columnName(i)}3", value) }
+        val headers = listOf("Date", "Heure", "Caisse", "Nature", "Catégorie", "Intitulé", "Montant ($exportCurrency)", "Virement interne", "Justificatif", "Note", "Modifié par")
         rows += headers.mapIndexed { i, value -> textCell("${columnName(i)}4", value) }
         transactions.sortedBy { it.timestamp }.forEachIndexed { txIndex, tx ->
             val rowNumber = txIndex + 5
@@ -1082,8 +1090,8 @@ object ReportExporter {
             }
             val signedAmount = if (tx.type == TransactionType.INCOME) tx.amountCents else -tx.amountCents
             val cells = listOf(
-                textCell("A$rowNumber", dateFormat.format(Date(tx.timestamp))),
-                textCell("B$rowNumber", timeFormat.format(Date(tx.timestamp))),
+                textCell("A$rowNumber", dateFormat().format(Date(tx.timestamp))),
+                textCell("B$rowNumber", timeFormat().format(Date(tx.timestamp))),
                 textCell("C$rowNumber", tx.cashRegisterName), textCell("D$rowNumber", kind),
                 textCell("E$rowNumber", tx.category), textCell("F$rowNumber", tx.title),
                 numberCell("G$rowNumber", signedAmount), textCell("H$rowNumber", if (tx.isTransfer) "Oui" else "Non"),
@@ -1093,9 +1101,9 @@ object ReportExporter {
             rows += cells
         }
         val summaryStart = rows.size + 1
-        rows += listOf(textCell("A$summaryStart", "Synthèse"), textCell("B$summaryStart", "Entrées (centimes)"), numberCell("C$summaryStart", totalIncomeCents))
-        rows += listOf(textCell("A${summaryStart + 1}", ""), textCell("B${summaryStart + 1}", "Sorties (centimes)"), numberCell("C${summaryStart + 1}", totalExpenseCents))
-        rows += listOf(textCell("A${summaryStart + 2}", ""), textCell("B${summaryStart + 2}", "Solde net (centimes)"), numberCell("C${summaryStart + 2}", netBalanceCents))
+        rows += listOf(textCell("A$summaryStart", "Synthèse"), textCell("B$summaryStart", "Entrées ($exportCurrency)"), numberCell("C$summaryStart", totalIncomeCents))
+        rows += listOf(textCell("A${summaryStart + 1}", ""), textCell("B${summaryStart + 1}", "Sorties ($exportCurrency)"), numberCell("C${summaryStart + 1}", totalExpenseCents))
+        rows += listOf(textCell("A${summaryStart + 2}", ""), textCell("B${summaryStart + 2}", "Solde net ($exportCurrency)"), numberCell("C${summaryStart + 2}", netBalanceCents))
         val sheetXml = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
             append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>")

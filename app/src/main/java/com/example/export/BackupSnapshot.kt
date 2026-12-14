@@ -164,6 +164,8 @@ object BackupCodec {
                             put("alertThresholdPercent", b.alertThresholdPercent)
                             put("isHardLimit", b.isHardLimit)
                             put("notes", b.notes)
+                            put("uid", b.uid)
+                            put("updatedAt", b.updatedAt)
                         }
                     )
                 }
@@ -345,7 +347,9 @@ object BackupCodec {
                     monthYearKey = o.optString("monthYearKey", ""),
                     alertThresholdPercent = o.optInt("alertThresholdPercent", 80),
                     isHardLimit = o.optBoolean("isHardLimit", false),
-                    notes = o.optString("notes", "")
+                    notes = o.optString("notes", ""),
+                    uid = o.optString("uid", "").ifBlank { java.util.UUID.randomUUID().toString() },
+                    updatedAt = o.optLong("updatedAt", 0L)
                 )
             },
             registers = array(root, "registers").map { o ->

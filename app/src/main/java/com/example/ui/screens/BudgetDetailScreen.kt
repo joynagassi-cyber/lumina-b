@@ -178,6 +178,8 @@ fun BudgetDetailScreen(
                 InfoRow("Plafond", CurrencyFormatter.format(item.budgetAmountCents, displayMode))
                 InfoRow("Consommé", CurrencyFormatter.format(item.spentAmountCents, displayMode))
                 InfoRow("Utilisation", "${(item.percentage * 100).toInt()} %")
+                InfoRow("Seuil d'alerte", "${item.alertThresholdPercent} %")
+                InfoRow("Plafond strict", if (item.isHardLimit) "Activé (dépense bloquée)" else "Non")
                 InfoRow(
                     "État",
                     when {

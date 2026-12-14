@@ -111,6 +111,10 @@ class TransactionRepository(
         return transactionDao.getTotalIncomeBetween(start, end)
     }
 
+    suspend fun sumActiveExpenseForCategory(category: String, start: Long, end: Long): Long {
+        return transactionDao.sumActiveExpenseForCategory(category, start, end)
+    }
+
     suspend fun insert(transaction: TransactionEntity): Long {
         return transactionDao.insertTransaction(transaction)
     }
@@ -139,8 +143,14 @@ class TransactionRepository(
     }
 
     suspend fun renameCategoryEverywhere(oldName: String, newName: String) {
-        transactionDao.renameCategory(oldName, newName)
-        budgetDao.renameCategory(oldName, newName)
+        if (oldName == newName) return
+        inDatabaseTransaction {
+            transactionDao.renameCategory(oldName, newName)
+            // Un budget résiduel peut déjà porter le nouveau nom : on ne
+            // l'écrase pas et on ne déclenche pas l'index unique partiel.
+            budgetDao.renameCategoryMissingMonths(oldName, newName)
+            budgetDao.deleteByCategory(oldName)
+        }
     }
 
     // ==========================================
@@ -172,6 +182,18 @@ class TransactionRepository(
         categoryDao.updateCategory(category)
     }
 
+    /** Met à jour la catégorie et propage un éventuel renommage dans une seule transaction. */
+    suspend fun updateCategoryWithRename(category: CategoryEntity, previousName: String) {
+        inDatabaseTransaction {
+            if (previousName != category.name) {
+                transactionDao.renameCategory(previousName, category.name)
+                budgetDao.renameCategoryMissingMonths(previousName, category.name)
+                budgetDao.deleteByCategory(previousName)
+            }
+            categoryDao.updateCategory(category)
+        }
+    }
+
     suspend fun deleteCategory(category: CategoryEntity) {
         categoryDao.softDeleteById(category.id, System.currentTimeMillis())
     }
@@ -197,11 +219,23 @@ class TransactionRepository(
         return budgetDao.getBudgetForCategoryAndPeriod(categoryName, monthYearKey)
     }
 
-    suspend fun saveBudget(categoryName: String, amountCents: Long, monthYearKey: String) {
+    suspend fun getBudgetByUid(uid: String): BudgetEntity? {
+        return budgetDao.getBudgetByUid(uid)
+    }
+
+    suspend fun saveBudget(
+        categoryName: String,
+        amountCents: Long,
+        monthYearKey: String,
+        alertThresholdPercent: Int = 80,
+        isHardLimit: Boolean = false
+    ) {
         saveBudgetConstraint(
             categoryName = categoryName,
             amountCents = amountCents,
-            monthYearKey = monthYearKey
+            monthYearKey = monthYearKey,
+            alertThresholdPercent = alertThresholdPercent,
+            isHardLimit = isHardLimit
         )
     }
 
@@ -220,7 +254,8 @@ class TransactionRepository(
                     amountCents = amountCents,
                     alertThresholdPercent = alertThresholdPercent,
                     isHardLimit = isHardLimit,
-                    notes = notes
+                    notes = notes,
+                    updatedAt = System.currentTimeMillis()
                 )
             )
         } else {
