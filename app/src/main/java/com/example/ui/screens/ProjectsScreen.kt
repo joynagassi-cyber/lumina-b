@@ -1160,7 +1160,7 @@ private fun ProjectDialog(
                     OutlinedTextField(
                         value = targetText,
                         onValueChange = { input -> targetText = input.filter { it.isDigit() } },
-                        label = { Text(if (kind == "EVENT") "Budget prévu (FCFA, optionnel)" else "Objectif de collecte (FCFA, optionnel)") },
+                        label = { Text(if (kind == "EVENT") "Budget prévu (${com.example.util.CurrencyFormatter.currencyCode}, optionnel)" else "Objectif de collecte (${com.example.util.CurrencyFormatter.currencyCode}, optionnel)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()

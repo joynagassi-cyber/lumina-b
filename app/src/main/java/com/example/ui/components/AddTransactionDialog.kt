@@ -68,6 +68,7 @@ import com.example.data.CategoryEntity
 import com.example.data.ProjectEntity
 import com.example.data.TransactionEntity
 import com.example.data.TransactionType
+import com.example.util.CurrencyFormatter
 import com.example.util.localDateAtOffset
 import com.example.util.sameLocalDate
 import com.example.ui.theme.ExpenseRed
@@ -112,6 +113,7 @@ fun AddTransactionDialog(
     ) -> Unit
 ) {
     var selectedType by remember { mutableStateOf(initial?.type ?: TransactionType.EXPENSE) }
+    val currencyCode = CurrencyFormatter.currencyCode
     val context = androidx.compose.ui.platform.LocalContext.current
     val categoryMenuMaxHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.42f)
         .coerceAtMost(320.dp)
@@ -382,7 +384,7 @@ fun AddTransactionDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Champ Montant en FCFA
+                // Champ Montant dans la devise du dossier
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { input ->
@@ -392,7 +394,7 @@ fun AddTransactionDialog(
                             errorMessage = null
                         }
                     },
-                    label = { Text("Montant (FCFA)") },
+                    label = { Text("Montant ($currencyCode)") },
                     placeholder = { Text("ex: 25000") },
                     prefix = {
                         Text(
@@ -402,7 +404,7 @@ fun AddTransactionDialog(
                             color = if (selectedType == TransactionType.INCOME) IncomeGreen else ExpenseRed
                         )
                     },
-                    suffix = { Text("FCFA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    suffix = { Text(currencyCode, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -657,7 +659,7 @@ fun AddTransactionDialog(
                     onClick = {
                         val parsedAmount = amountText.toDoubleOrNull()
                         if (parsedAmount == null || parsedAmount <= 0.0) {
-                            errorMessage = "Veuillez saisir un montant valide en FCFA supérieur à 0."
+                            errorMessage = "Veuillez saisir un montant valide en $currencyCode supérieur à 0."
                             return@Button
                         }
                         if (title.isBlank()) {

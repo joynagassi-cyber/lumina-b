@@ -60,7 +60,6 @@ import com.example.ui.theme.IncomeGreen
 import com.example.util.AmountDisplayMode
 import com.example.util.CurrencyFormatter
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -89,6 +88,44 @@ data class DailyTimelinePoint(
  * Prend en charge l'inspection tactile au glisser/toucher, le basculement courbe / barres de flux,
  * les repères d'échelle déterministes et les styles fluides Material 3.
  */
+/**
+ * Agrège les écritures par jour pour le graphique.
+ *
+ * Les écritures neutralisées (annulées ou contre-écritures) sont ignorées :
+ * le graphique doit refléter le même résultat que les totaux du bilan.
+ */
+internal fun buildDailyTimelinePoints(
+    transactions: List<TransactionEntity>,
+    dayKeyFormat: SimpleDateFormat = SimpleDateFormat("yyyyMMdd", Locale.FRANCE),
+    dayLabelFormat: SimpleDateFormat = SimpleDateFormat("dd MMM", Locale.FRANCE)
+): List<DailyTimelinePoint> {
+    val active = transactions.filterNot { it.isNeutralised }
+    if (active.isEmpty()) return emptyList()
+    val sorted = active.sortedBy { it.timestamp }
+    val dayGroups = sorted.groupBy { tx -> dayKeyFormat.format(Date(tx.timestamp)) }
+
+    var runningBalance = 0L
+    val result = mutableListOf<DailyTimelinePoint>()
+    dayGroups.forEach { (_, txs) ->
+        val firstTime = txs.first().timestamp
+        val dayIncome = txs.filter { it.type == TransactionType.INCOME }.sumOf { it.amountCents }
+        val dayExpense = txs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountCents }
+        val dayNet = dayIncome - dayExpense
+        runningBalance += dayNet
+        result.add(
+            DailyTimelinePoint(
+                timestamp = firstTime,
+                dateLabel = dayLabelFormat.format(Date(firstTime)),
+                incomeCents = dayIncome,
+                expenseCents = dayExpense,
+                netDayCents = dayNet,
+                cumulativeBalanceCents = runningBalance
+            )
+        )
+    }
+    return result
+}
+
 @Composable
 fun FinancialTimelineChart(
     transactions: List<TransactionEntity>,
@@ -104,42 +141,9 @@ fun FinancialTimelineChart(
     val fullDateFormat = remember { SimpleDateFormat("EEEE dd MMMM yyyy", Locale.FRANCE) }
 
     // Préparer les points de données chronologiques triés
+    val dayKeyFormat = remember { SimpleDateFormat("yyyyMMdd", Locale.FRANCE) }
     val timelinePoints = remember(transactions) {
-        if (transactions.isEmpty()) {
-            emptyList()
-        } else {
-            val sorted = transactions.sortedBy { it.timestamp }
-            val cal = Calendar.getInstance()
-
-            // Agréger par jour (clé "yyyyMMdd")
-            val dayGroups = sorted.groupBy { tx ->
-                val d = Date(tx.timestamp)
-                SimpleDateFormat("yyyyMMdd", Locale.FRANCE).format(d)
-            }
-
-            var runningBalance = 0L
-            val result = mutableListOf<DailyTimelinePoint>()
-
-            dayGroups.forEach { (_, txs) ->
-                val firstTime = txs.first().timestamp
-                val dayIncome = txs.filter { it.type == TransactionType.INCOME }.sumOf { it.amountCents }
-                val dayExpense = txs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountCents }
-                val dayNet = dayIncome - dayExpense
-                runningBalance += dayNet
-
-                result.add(
-                    DailyTimelinePoint(
-                        timestamp = firstTime,
-                        dateLabel = dayFormat.format(Date(firstTime)),
-                        incomeCents = dayIncome,
-                        expenseCents = dayExpense,
-                        netDayCents = dayNet,
-                        cumulativeBalanceCents = runningBalance
-                    )
-                )
-            }
-            result
-        }
+        buildDailyTimelinePoints(transactions, dayKeyFormat, dayFormat)
     }
 
     // Réinitialiser le point sélectionné quand les données changent

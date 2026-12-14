@@ -81,7 +81,7 @@ fun BudgetScreen(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onResetCurrentMonth: () -> Unit,
-    onSaveBudget: (categoryName: String, amountCents: Long) -> Unit,
+    onSaveBudget: (categoryName: String, amountCents: Long, alertThresholdPercent: Int, isHardLimit: Boolean) -> Unit,
     onDeleteBudget: (Long) -> Unit,
     onAddCategory: (name: String, type: com.example.data.TransactionType, colorHex: String) -> Unit,
     onUpdateCategory: (id: Long, name: String, type: com.example.data.TransactionType, colorHex: String, isDefault: Boolean) -> Unit,
@@ -254,7 +254,7 @@ fun BudgetScreen(
             deltaText = when {
                 global.totalBudgetCeilingCents == 0L -> "Non défini"
                 global.isExceeded -> "Dépassement !"
-                global.percentage >= 0.8f -> "Alerte 80%"
+                global.isNearLimit -> "Alerte ${global.alertThresholdPercent} %"
                 else -> String.format(Locale.FRANCE, "%.1f %% consommé", global.percentage * 100f)
             },
             isDeltaPositive = !global.isExceeded,
@@ -280,7 +280,7 @@ fun BudgetScreen(
                             text = when {
                                 global.totalBudgetCeilingCents == 0L -> "Libre"
                                 global.isExceeded -> "Alerte"
-                                global.percentage >= 0.8f -> "Vigilance"
+                                global.isNearLimit -> "Vigilance"
                                 else -> "Équilibré"
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -324,7 +324,7 @@ fun BudgetScreen(
                         .clip(LuminaTokens.ShapePill),
                     color = when {
                         global.isExceeded -> Color(0xFFFF6B6B)
-                        global.percentage >= 0.8f -> Color(0xFFFBBF24)
+                        global.isNearLimit -> Color(0xFFFBBF24)
                         else -> Color(0xFF4ADE80)
                     },
                     trackColor = Color.White.copy(alpha = 0.20f)
@@ -468,13 +468,15 @@ fun BudgetScreen(
             categories = uiState.categories,
             initialCategory = budgetToEdit?.categoryName,
             initialAmountCents = budgetToEdit?.budgetAmountCents,
+            initialAlertThresholdPercent = budgetToEdit?.alertThresholdPercent ?: 80,
+            initialIsHardLimit = budgetToEdit?.isHardLimit ?: false,
             existingBudgetId = budgetToEdit?.budgetId,
             onDismissRequest = {
                 showSetBudgetDialog = false
                 budgetToEdit = null
             },
-            onSaveBudget = { cat, amount ->
-                onSaveBudget(cat, amount)
+            onSaveBudget = { cat, amount, threshold, hardLimit ->
+                onSaveBudget(cat, amount, threshold, hardLimit)
             },
             onDeleteBudget = if (budgetToEdit?.budgetId != null) {
                 { id -> onDeleteBudget(id) }
@@ -565,7 +567,8 @@ fun CategoryBudgetCard(
                             text = when {
                                 item.budgetAmountCents == 0L -> "Sans plafond"
                                 item.isExceeded -> "Dépassement !"
-                                item.isNearLimit -> "Alerte 80%"
+                                item.isNearLimit -> "Alerte ${item.alertThresholdPercent} %"
+                                item.isHardLimit -> "Strict"
                                 else -> "Normal"
                             },
                             style = MaterialTheme.typography.labelSmall,

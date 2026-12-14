@@ -4,6 +4,22 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
+/** Devise proposée dans les paramètres (code affiché + libellé lisible). */
+data class CurrencyOption(val code: String, val label: String, val note: String)
+
+/** Liste courte et déterministe des devises utilisables par un dossier. */
+val CURRENCIES: List<CurrencyOption> = listOf(
+    CurrencyOption("FCFA", "Franc CFA (XOF/XAF)", "Afrique de l'Ouest et centrale, montants exacts au franc"),
+    CurrencyOption("EUR", "Euro", "Zone euro"),
+    CurrencyOption("USD", "Dollar américain", "États-Unis"),
+    CurrencyOption("GBP", "Livre sterling", "Royaume-Uni"),
+    CurrencyOption("GHS", "Cedi ghanéen", "Ghana"),
+    CurrencyOption("NGN", "Naira nigérian", "Nigéria"),
+    CurrencyOption("KES", "Shilling kényan", "Kenya"),
+    CurrencyOption("MAD", "Dirham marocain", "Maroc"),
+    CurrencyOption("ZAR", "Rand sud-africain", "Afrique du Sud")
+)
+
 enum class AmountDisplayMode(val label: String, val description: String) {
     STANDARD("Standard (FCFA)", "Ex: 150 000 FCFA"),
     COMPACT("Abrégé (k / M)", "Ex: 150 k FCFA"),
@@ -11,9 +27,27 @@ enum class AmountDisplayMode(val label: String, val description: String) {
     DISCRET("Mode Discret", "Masque les montants (•••••• FCFA)")
 }
 
+/**
+ * Devise utilisée par le formateur. La valeur par défaut reste le franc CFA ;
+ * l'application la synchronise avec le profil de l'église (Paramètres → Devise).
+ */
 object CurrencyFormatter {
 
-    const val CURRENCY_CODE = "FCFA"
+    const val DEFAULT_CURRENCY_CODE = "FCFA"
+    /** Conservé pour compatibilité : code historique par défaut. */
+    const val CURRENCY_CODE = DEFAULT_CURRENCY_CODE
+
+    @Volatile
+    private var activeCurrencyCode: String = DEFAULT_CURRENCY_CODE
+
+    /** Code affiché après chaque montant (ex. « FCFA », « € »). Jamais vide. */
+    val currencyCode: String
+        get() = activeCurrencyCode
+
+    /** Applique la devise du profil courant. */
+    fun configure(code: String?) {
+        activeCurrencyCode = code?.trim()?.takeIf { it.isNotBlank() }?.take(12) ?: DEFAULT_CURRENCY_CODE
+    }
 
     private val symbols = DecimalFormatSymbols(Locale.FRANCE).apply {
         groupingSeparator = ' '
@@ -58,6 +92,6 @@ object CurrencyFormatter {
             }
         }
 
-        return "$signPrefix$formattedNumber $CURRENCY_CODE"
+        return "$signPrefix$formattedNumber $activeCurrencyCode"
     }
 }

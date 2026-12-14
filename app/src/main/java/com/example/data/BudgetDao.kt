@@ -22,8 +22,14 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets WHERE id = :id LIMIT 1")
     suspend fun getBudgetById(id: Long): BudgetEntity?
 
+    @Query("SELECT * FROM budgets WHERE uid = :uid LIMIT 1")
+    suspend fun getBudgetByUid(uid: String): BudgetEntity?
+
     @Query("SELECT * FROM budgets WHERE categoryName = :categoryName AND monthYearKey = :monthYearKey LIMIT 1")
     suspend fun getBudgetForCategoryAndPeriod(categoryName: String, monthYearKey: String): BudgetEntity?
+
+    @Query("UPDATE budgets SET updatedAt = :timestamp WHERE id = :id")
+    suspend fun touchUpdatedAt(id: Long, timestamp: Long)
 
     @Query("SELECT * FROM budgets WHERE categoryName = :categoryName AND monthYearKey = :monthYearKey LIMIT 1")
     fun observeBudgetForCategoryAndPeriod(categoryName: String, monthYearKey: String): Flow<BudgetEntity?>
@@ -43,8 +49,16 @@ interface BudgetDao {
     @Query("DELETE FROM budgets WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("UPDATE budgets SET categoryName = :newName WHERE categoryName = :oldName")
-    suspend fun renameCategory(oldName: String, newName: String)
+    @Query("UPDATE budgets SET categoryName = :newName, updatedAt = :timestamp WHERE categoryName = :oldName")
+    suspend fun renameCategory(oldName: String, newName: String, timestamp: Long)
+
+    /** Renomme uniquement les mois qui n'ont pas déjà un budget pour :newName. */
+    @Query(
+        "UPDATE budgets SET categoryName = :newName " +
+            "WHERE categoryName = :oldName AND monthYearKey NOT IN " +
+            "(SELECT monthYearKey FROM budgets WHERE categoryName = :newName)"
+    )
+    suspend fun renameCategoryMissingMonths(oldName: String, newName: String)
 
     @Query("DELETE FROM budgets WHERE categoryName = :categoryName")
     suspend fun deleteByCategory(categoryName: String)

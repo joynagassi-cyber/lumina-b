@@ -426,7 +426,7 @@ fun DashboardScreen(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(LuminaTokens.ShapePill),
-                        color = if (globalBudget.isExceeded) ExpenseRed else if (globalBudget.percentage >= 0.8f) LuminaGold else IncomeGreen,
+                        color = if (globalBudget.isExceeded) ExpenseRed else if (globalBudget.isNearLimit) LuminaGold else IncomeGreen,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }

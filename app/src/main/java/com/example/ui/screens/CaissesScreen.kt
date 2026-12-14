@@ -649,7 +649,7 @@ fun AddEditCaisseDialog(
                             error = null
                         }
                     },
-                    label = { Text("Solde initial (FCFA)") },
+                    label = { Text("Solde initial (${com.example.util.CurrencyFormatter.currencyCode})") },
                     placeholder = { Text("0") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -844,7 +844,7 @@ fun TransferCaisseDialog(
                             error = null
                         }
                     },
-                    label = { Text("Montant (FCFA)") },
+                    label = { Text("Montant (${com.example.util.CurrencyFormatter.currencyCode})") },
                     placeholder = { Text("ex : 50 000") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,

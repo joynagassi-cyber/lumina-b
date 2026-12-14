@@ -45,6 +45,8 @@ class ExampleUnitTest {
 
     @Test
     fun currency_formatter_fcfa_modes() {
+        // La devise est un réglage global : on fixe FCFA pour un test déterministe.
+        CurrencyFormatter.configure("FCFA")
         val amount = 150000L
 
         // Mode Standard
@@ -73,7 +75,20 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun currency_formatter_suit_la_devise_configuree() {
+        try {
+            CurrencyFormatter.configure("EUR")
+            assertEquals("150 000 EUR", CurrencyFormatter.format(150000L).replace("\u00A0", " ").replace("\u202F", " "))
+            CurrencyFormatter.configure("  ")
+            assertEquals("FCFA", CurrencyFormatter.currencyCode)
+        } finally {
+            CurrencyFormatter.configure("FCFA")
+        }
+    }
+
+    @Test
     fun transaction_amount_formatted_fcfa() {
+        CurrencyFormatter.configure("FCFA")
         val tx = TransactionEntity(
             title = "Achat Marché",
             type = TransactionType.EXPENSE,

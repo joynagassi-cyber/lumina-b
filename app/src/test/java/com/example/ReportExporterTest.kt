@@ -7,6 +7,7 @@ import com.example.data.TransactionEntity
 import com.example.data.TransactionType
 import com.example.export.ReportExporter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,6 +45,11 @@ class ReportExporterTest {
         assertTrue(text.contains("ligne 1 ligne 2"))
         assertTrue(text.contains("# Établi par: Awa Bio — Comptable"))
         assertTrue(text.contains("Awa Bio — Comptable"))
+        // Le montant exporté est signé et libellé dans la devise du dossier, sans mention « centimes ».
+        assertTrue(text.contains("Montant (FCFA)"))
+        assertTrue(text.contains("-100"))
+        assertTrue(text.contains("TOTAL CHARGES (FCFA);100"))
+        assertFalse(text.contains("centimes"))
         csv.delete()
     }
 
@@ -95,6 +101,9 @@ class ReportExporterTest {
             assertTrue(sheet.contains("Awa Bio — Comptable"))
             assertTrue(sheet.contains("<c r=\"G5\"><v>12345</v></c>"))
             assertTrue(sheet.contains("r=\"K5\""))
+            assertTrue(sheet.contains("Montant (FCFA)"))
+            assertTrue(sheet.contains("Entrées (FCFA)"))
+            assertFalse(sheet.contains("centimes"))
             val parser = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
             val document = parser.parse(workbook.getInputStream(workbook.getEntry("xl/worksheets/sheet1.xml")))
             assertEquals("worksheet", document.documentElement.localName)
