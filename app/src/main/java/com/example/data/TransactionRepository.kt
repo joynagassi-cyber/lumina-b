@@ -182,15 +182,29 @@ class TransactionRepository(
         categoryDao.updateCategory(category)
     }
 
-    /** Met à jour la catégorie et propage un éventuel renommage dans une seule transaction. */
+    /**
+     * Met à jour la catégorie et propage un éventuel renommage dans une seule transaction.
+     *
+     * Si une catégorie active porte déjà le nouveau nom, les écritures et budgets
+     * de l'ancien nom y sont fusionnés et la ligne source est supprimée
+     * logiquement : l'index unique sur `name` n'est jamais violé.
+     */
     suspend fun updateCategoryWithRename(category: CategoryEntity, previousName: String) {
         inDatabaseTransaction {
-            if (previousName != category.name) {
-                transactionDao.renameCategory(previousName, category.name)
-                budgetDao.renameCategoryMissingMonths(previousName, category.name)
-                budgetDao.deleteByCategory(previousName)
+            if (previousName == category.name) {
+                categoryDao.updateCategory(category)
+                return@inDatabaseTransaction
             }
-            categoryDao.updateCategory(category)
+            val target = categoryDao.getCategoryByName(category.name)
+            val mergesIntoExisting = target != null && target.id != category.id && !target.isDeleted
+            transactionDao.renameCategory(previousName, category.name)
+            budgetDao.renameCategoryMissingMonths(previousName, category.name)
+            budgetDao.deleteByCategory(previousName)
+            if (mergesIntoExisting) {
+                categoryDao.softDeleteById(category.id, System.currentTimeMillis())
+            } else {
+                categoryDao.updateCategory(category)
+            }
         }
     }
 
